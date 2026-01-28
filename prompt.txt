@@ -1,0 +1,42 @@
+Create a complete HTML page with embedded JS and CSS that displays current weather
+for any user-entered location.
+
+The page layout has a fixed sidebar on the left containing:
+  - A search box (placeholder 'e.g. Boston, MA') 
+  - A button labeled 'Get Weather'
+  - A label above the box 'Current Weather'
+
+Functionality:
+  - When the button is clicked OR the Enter key is pressed in the search box, 
+    the same action occurs.
+  - Take the user input text, URL-encode it, and pass it to the OpenStreetMap
+    Nominatim API to retrieve coordinates and display_name.
+    Example call: 
+      https://nominatim.openstreetmap.org/search?q=[URL-encoded-location]&format=json&limit=1&addressdetails=1
+    - Extract 'lat', 'lon', and 'display_name' from the first result.
+  - Take the latitude and longitude from OpenStreetMap and pass them to the Open-Meteo API
+    to retrieve current weather.
+    Example call: 
+      https://api.open-meteo.com/v1/forecast?latitude=[lat]&longitude=[lon]&current_weather=true&temperature_unit=fahrenheit
+    - Extract the 'current_weather' object and 'current_weather_units' object.
+
+Top table displays:
+  - Always visible at top
+  - Location (with right-aligned hyperlink 'View in OpenStreetMap')
+  - Coordinates (formatted as '[osmLat], [osmLon] ([mateoLat], [mateoLon])')
+  - Temperature
+  - Windspeed
+  - Wind direction
+  - Weather time (formatted as 'Mon DD YYYY HH:MM (GMT)' using raw API time, no timezone conversion)
+  - Initially displayed with empty values and width covering the screen
+
+Bottom section:
+  - Two separate tables side by side
+  - Each table has a header label above it: 'Coordinate API output' / 'Weather API output'
+  - Each table has its own white background and spacing between them
+  - Bottom tables fill their cells and resize with screen width
+
+Additional requirements:
+  - Prettify all tables using CSS: striped rows, subtle shadows, spacing, font enhancements
+  - Units from Open-Meteo API displayed as returned (empty string if missing)
+  - All input values properly URL-encoded; all output values properly HTML-encoded

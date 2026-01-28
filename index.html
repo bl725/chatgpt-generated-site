@@ -1,0 +1,185 @@
+<!--
+Generated using ChatGPT. Prompt: 
+"Create a complete HTML page with embedded JS and CSS that displays current weather
+for any user-entered location.
+
+The page layout has a fixed sidebar on the left containing:
+  - A search box (placeholder 'e.g. Boston, MA') 
+  - A button labeled 'Get Weather'
+  - A label above the box 'Current Weather'
+
+Functionality:
+  - When the button is clicked OR the Enter key is pressed in the search box, 
+    the same action occurs.
+  - Take the user input text, URL-encode it, and pass it to the OpenStreetMap
+    Nominatim API to retrieve coordinates and display_name.
+    Example call: 
+      https://nominatim.openstreetmap.org/search?q=[URL-encoded-location]&format=json&limit=1&addressdetails=1
+    - Extract 'lat', 'lon', and 'display_name' from the first result.
+  - Take the latitude and longitude from OpenStreetMap and pass them to the Open-Meteo API
+    to retrieve current weather.
+    Example call: 
+      https://api.open-meteo.com/v1/forecast?latitude=[lat]&longitude=[lon]&current_weather=true&temperature_unit=fahrenheit
+    - Extract the 'current_weather' object and 'current_weather_units' object.
+
+Top table displays:
+  - Always visible at top
+  - Location (with right-aligned hyperlink 'View in OpenStreetMap')
+  - Coordinates (formatted as '[osmLat], [osmLon] ([mateoLat], [mateoLon])')
+  - Temperature
+  - Windspeed
+  - Wind direction
+  - Weather time (formatted as 'Mon DD YYYY HH:MM (GMT)' using raw API time, no timezone conversion)
+  - Initially displayed with empty values and width covering the screen
+
+Bottom section:
+  - Two separate tables side by side
+  - Each table has a header label above it: 'Coordinate API output' / 'Weather API output'
+  - Each table has its own white background and spacing between them
+  - Bottom tables fill their cells and resize with screen width
+
+Additional requirements:
+  - Prettify all tables using CSS: striped rows, subtle shadows, spacing, font enhancements
+  - Units from Open-Meteo API displayed as returned (empty string if missing)
+  - All input values properly URL-encoded; all output values properly HTML-encoded"
+-->
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Weather Lookup (OpenStreetMap + Open-Meteo)</title>
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; margin:0; height:100vh; display:flex; overflow:hidden; background:#f9f9f9; }
+    .sidebar { width:250px; background:#f4f4f4; padding:20px; box-sizing:border-box; border-right:1px solid #ccc; display:flex; flex-direction:column; align-items:stretch; }
+    .sidebar h3 { margin-top:0; margin-bottom:15px; font-size:18px; }
+    .sidebar input { padding:10px; font-size:14px; margin-bottom:10px; box-sizing:border-box; border:1px solid #ccc; border-radius:4px; }
+    .sidebar button { padding:10px; font-size:14px; border:none; border-radius:4px; background:#007bff; color:white; cursor:pointer; }
+    .sidebar button:hover { background:#0056b3; }
+    .content { flex:1; padding:20px; overflow-y:auto; }
+    table { border-collapse: collapse; font-size:13px; margin-bottom:20px; width:100%; background:white; box-shadow:0 2px 6px rgba(0,0,0,0.1); border-radius:4px; overflow:hidden; }
+    th, td { border:1px solid #ccc; padding:8px 12px; text-align:left; vertical-align:top; }
+    th { background:#007bff; color:white; }
+    tr:nth-child(even){ background:#f7f7f7; } 
+    .url { word-break: break-all; font-family: monospace; font-size:12px; }
+    .error { color:#c0392b; margin-top:10px; }
+    .summary-table th { white-space:nowrap; width:1%; }
+    .summary-table td a { float:right; }
+    .api-tables { display:flex; flex-wrap:wrap; gap:20px; } /* spacing between tables */
+    .api-table { flex:1; min-width:300px; background:white; box-shadow:0 2px 6px rgba(0,0,0,0.1); border-radius:4px; overflow:hidden; }
+    .api-table-header { text-align:center; font-weight:bold; padding:5px; background:#f0f0f0; }
+    .api-table table { width:100%; border-collapse: collapse; }
+  </style>
+</head>
+<body>
+  <div class="sidebar">
+    <h3>Current Weather</h3>
+    <input id="locationInput" type="text" placeholder="e.g. Boston, MA" />
+    <button id="getWeatherBtn">Get Weather</button>
+  </div>
+
+  <div class="content">
+    <!-- Top table always visible -->
+    <div id="summary">
+      <table class="summary-table" style="width:100%;">
+        <tr><th>Location</th><td>&nbsp;</td></tr>
+        <tr><th>Coordinates</th><td>&nbsp;</td></tr>
+        <tr><th>Temperature</th><td>&nbsp;</td></tr>
+        <tr><th>Windspeed</th><td>&nbsp;</td></tr>
+        <tr><th>Wind direction</th><td>&nbsp;</td></tr>
+        <tr><th>Weather time</th><td>&nbsp;</td></tr>
+      </table>
+    </div>
+    <!-- Result / Loading message below top table -->
+    <div id="result"></div>
+  </div>
+
+  <script>
+    const getWeatherBtn = document.getElementById("getWeatherBtn");
+    const locationInput = document.getElementById("locationInput");
+
+    locationInput.addEventListener("keypress", function(e) {
+      if (e.key === "Enter") getWeather();
+    });
+    getWeatherBtn.addEventListener("click", getWeather);
+
+    async function getWeather() {
+      const input = locationInput.value.trim();
+      const resultDiv = document.getElementById("result");
+      const summaryDiv = document.getElementById("summary");
+/*
+      // Clear the top table values immediately
+      summaryDiv.innerHTML = `
+        <table class="summary-table" style="width:100%;">
+          <tr><th>Location</th><td>&nbsp;</td></tr>
+          <tr><th>Coordinates</th><td>&nbsp;</td></tr>
+          <tr><th>Temperature</th><td>&nbsp;</td></tr>
+          <tr><th>Windspeed</th><td>&nbsp;</td></tr>
+          <tr><th>Wind direction</th><td>&nbsp;</td></tr>
+          <tr><th>Weather time</th><td>&nbsp;</td></tr>
+        </table>
+      `;
+*/
+      resultDiv.innerHTML = "Loading...";
+
+      if (!input) { resultDiv.innerHTML = '<div class="error">Please enter a location.</div>'; return; }
+
+      try {
+        const nomUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(input)}&format=json&limit=1&addressdetails=1`;
+        const nomResp = await fetch(nomUrl, { headers: { "User-Agent": "WeatherLookupDemo/1.0" } });
+        const nomData = await nomResp.json();
+        if (!nomData || nomData.length === 0) { resultDiv.innerHTML = '<div class="error">Location not found.</div>'; return; }
+
+        const loc = nomData[0]; const osmLat = loc.lat; const osmLon = loc.lon;
+        const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(osmLat)}&longitude=${encodeURIComponent(osmLon)}&current_weather=true&temperature_unit=fahrenheit`;
+        const weatherResp = await fetch(weatherUrl); const weatherData = await weatherResp.json();
+        const current = weatherData.current_weather;
+        const tempUnit = (weatherData.current_weather_units && weatherData.current_weather_units.temperature) || "";
+        const windDirUnit = (weatherData.current_weather_units && weatherData.current_weather_units.winddirection) || "";
+
+        const timeStr = current.time;
+        const [year, monthNum, dayTime] = timeStr.split("-"); const [day, hm] = dayTime.split("T");
+        const monthNames = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+        const month = monthNames[parseInt(monthNum,10)-1];
+        const humanTime = `${month} ${day} ${year} ${hm} (GMT)`; 
+        const osmLink = `https://nominatim.openstreetmap.org/ui/search.html?q=${encodeURIComponent(loc.display_name)}`;
+
+        summaryDiv.innerHTML = `
+          <table class="summary-table" style="width:100%;">
+            <tr><th>Location</th><td>${loc.display_name}<a href="${osmLink}" target="_blank" style="float:right;">View in OpenStreetMap</a></td></tr>
+            <tr><th>Coordinates</th><td>${osmLat}, ${osmLon} (${weatherData.latitude}, ${weatherData.longitude})</td></tr>
+            <tr><th>Temperature</th><td>${current.temperature} ${tempUnit}</td></tr>
+            <tr><th>Windspeed</th><td>${current.windspeed} km/h</td></tr>
+            <tr><th>Wind direction</th><td>${current.winddirection}${windDirUnit}</td></tr>
+            <tr><th>Weather time</th><td>${humanTime}</td></tr>
+          </table>
+        `;
+
+        function flatten(obj,prefix=""){ const rows=[]; for(const key in obj){ const value=obj[key]; const fullKey=prefix?`${prefix}.${key}`:key; if(typeof value==="object"&&value!==null){ rows.push(...flatten(value,fullKey)); }else{ rows.push([fullKey,value]); } } return rows; }
+
+        const nomRows = flatten(loc); const weatherRows = flatten(weatherData);
+
+        const coordTable = `<div class="api-table">
+          <div class="api-table-header">Coordinate API output</div>
+          <table>
+            <tr><th>URL</th><td class="url"><a href="${nomUrl}" target="_blank">${nomUrl.replace(/&/g,'&amp;')}</a></td></tr>
+            ${nomRows.map(([k,v])=>`<tr><th>${k}</th><td>${v}</td></tr>`).join('')}
+          </table>
+        </div>`;
+
+        const weatherTable = `<div class="api-table">
+          <div class="api-table-header">Weather API output</div>
+          <table>
+            <tr><th>URL</th><td class="url"><a href="${weatherUrl}" target="_blank">${weatherUrl.replace(/&/g,'&amp;')}</a></td></tr>
+            ${weatherRows.map(([k,v])=>`<tr><th>${k}</th><td>${v}</td></tr>`).join('')}
+          </table>
+        </div>`;
+
+        resultDiv.innerHTML = `<div class="api-tables">${coordTable}${weatherTable}</div>`;
+
+      } catch(err){ console.error(err); resultDiv.innerHTML = '<div class="error">Error retrieving weather data.</div>'; }
+    }
+  </script>
+</body>
+</html>
+
