@@ -26,7 +26,7 @@ This is a client-side web application **generated using ChatGPT** based on the p
 
 ## Usage
 
-1. Open `index.html` in a web browser.
+1. Open [`index.html`](./index.html) in a web browser.
 2. Enter a location (e.g., `Boston, MA`) in the search box.
 3. Click **Get Weather** or press **Enter**.
 4. View the results:
